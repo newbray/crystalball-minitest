@@ -32,7 +32,23 @@ module Crystalball
       # never seen cannot be selected by coverage, because it did not exist when the map
       # was built — and that is precisely the file a PR has just written, which is the one
       # most likely to be the point of the PR.
-      DEFAULT_TEST_FILE_PATHS = [%r{(?:\A|/)[\w./-]*_test\.rb\z}].freeze
+      #
+      # Anchored to test/ on purpose. An unanchored "_test.rb anywhere" rule also matched
+      # the test files shipped INSIDE vendored gems (vendor/bundle/.../rack-rewrite-1.5.1/
+      # test/rack-rewrite_test.rb), which are not this suite's tests and cannot be run by
+      # it — `rails test` died with "uninitialized constant Test". Override with
+      # test_file_paths: if your suite lives somewhere else.
+      DEFAULT_TEST_FILE_PATHS = [%r{\Atest/.*_test\.rb\z}].freeze
+
+      # Untracked files count as changes — under-selecting is the dangerous direction —
+      # but build artefacts must not. A CI workspace using bundler-cache installs the whole
+      # bundle into vendor/bundle, which is neither tracked nor ignored, so every gem file
+      # in it reads as a change; and because Coverage attributes vendored gem files too,
+      # those "changes" then match thousands of map entries. One PR went from 1 predicted
+      # file to 803 that way. Override with untracked_exclusions:.
+      DEFAULT_UNTRACKED_EXCLUSIONS = [
+        %r{\A(vendor|node_modules|tmp|log|coverage|pkg|\.bundle|\.git)/}
+      ].freeze
 
       Result = Struct.new(:files, :full_run, :changed_files, keyword_init: true) do
         def full_run?
@@ -40,7 +56,8 @@ module Crystalball
         end
       end
 
-      attr_reader :map_path, :workdir, :from, :to, :full_run_paths, :test_file_paths, :associated
+      attr_reader :map_path, :workdir, :from, :to, :full_run_paths, :test_file_paths,
+                  :untracked_exclusions, :associated
 
       # @param map_path [String] map file, or a directory of map files
       # @param workdir [String] repository root
@@ -53,13 +70,15 @@ module Crystalball
       #   therefore always run, mapped or not
       def initialize(map_path:, workdir: ".", from: nil, to: nil,
                      full_run_paths: DEFAULT_FULL_RUN_PATHS,
-                     test_file_paths: DEFAULT_TEST_FILE_PATHS, associated: [])
+                     test_file_paths: DEFAULT_TEST_FILE_PATHS,
+                     untracked_exclusions: DEFAULT_UNTRACKED_EXCLUSIONS, associated: [])
         @map_path = map_path
         @workdir = workdir
         @from = from
         @to = to
         @full_run_paths = full_run_paths
         @test_file_paths = test_file_paths
+        @untracked_exclusions = untracked_exclusions
         @associated = associated
       end
 
@@ -94,7 +113,9 @@ module Crystalball
 
         ancestor = to ? git("merge-base", base, to) : git("merge-base", base, "HEAD")
         changed = to ? git_lines("diff", "--name-only", ancestor, to) : git_lines("diff", "--name-only", ancestor)
-        (changed + git_lines("ls-files", "--others", "--exclude-standard")).uniq.sort.reject { |path| map_artifact?(path) }
+        untracked = git_lines("ls-files", "--others", "--exclude-standard")
+                    .reject { |path| untracked_exclusions.any? { |pattern| pattern.match?(path) } }
+        (changed + untracked).uniq.sort.reject { |path| map_artifact?(path) }
       end
 
       # The map is written into the working tree, so it shows up as an untracked change.

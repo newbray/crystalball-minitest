@@ -137,6 +137,37 @@ class PredictorTest < Minitest::Test
     end
   end
 
+  def test_a_test_file_outside_the_suite_is_not_selected
+    with_repo do |dir|
+      commit_greeter(dir)
+      map_path = write_map(dir, {"test/greeter_test.rb[GreeterTest#test_greet]" => ["app/greeter.rb"]})
+
+      # A gem's own test file, exactly as a bundler-cache CI workspace leaves it.
+      write_file(dir, "vendor/bundle/gems/thing-1.0.0/test/thing_test.rb", "class ThingTest\nend\n")
+
+      result = predict(map_path, dir)
+
+      refute_includes result.files, "vendor/bundle/gems/thing-1.0.0/test/thing_test.rb",
+                      "a vendored gem's test is not this suite's test and cannot be run by it"
+      refute_includes result.changed_files, "vendor/bundle/gems/thing-1.0.0/test/thing_test.rb",
+                      "a build artefact is not a change"
+    end
+  end
+
+  def test_an_untracked_source_file_still_counts_as_a_change
+    with_repo do |dir|
+      commit_greeter(dir)
+      map_path = write_map(dir, {"test/greeter_test.rb[GreeterTest#test_greet]" => ["app/greeter.rb"]})
+
+      write_file(dir, "app/brand_new.rb", "class BrandNew\nend\n")
+
+      result = predict(map_path, dir)
+
+      assert_includes result.changed_files, "app/brand_new.rb",
+                      "excluding build artefacts must not exclude new source files"
+    end
+  end
+
   def test_the_map_file_itself_is_not_treated_as_a_change
     with_repo do |dir|
       commit_greeter(dir)
