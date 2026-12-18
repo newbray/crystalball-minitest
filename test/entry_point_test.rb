@@ -28,6 +28,9 @@ class EntryPointTest < Minitest::Test
     files = Dir.glob(File.join(@map_dir, "*.yml"))
     assert_equal 1, files.size
     assert_match(/-#{Process.pid}\.yml\z/, files.first)
+    # The hostname is in the name too: pids collide across containers, and a flattened
+    # merge would then lose a shard's map without any error.
+    assert_includes File.basename(files.first), Socket.gethostname
   end
 
   def test_a_file_path_is_used_as_given
