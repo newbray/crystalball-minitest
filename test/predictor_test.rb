@@ -107,6 +107,36 @@ class PredictorTest < Minitest::Test
     end
   end
 
+  def test_a_newly_added_test_file_is_always_selected
+    with_repo do |dir|
+      commit_greeter(dir)
+      map_path = write_map(dir, {"test/greeter_test.rb[GreeterTest#test_greet]" => ["app/greeter.rb"]})
+
+      # A file the map has never seen: it did not exist when the map was built, so no
+      # coverage entry can point at it. It is still the test this change is about.
+      write_file(dir, "test/brand_new_test.rb", "class BrandNewTest\nend\n")
+
+      result = predict(map_path, dir)
+
+      refute result.full_run?
+      assert_includes result.files, "test/brand_new_test.rb"
+    end
+  end
+
+  def test_a_deleted_test_file_is_not_selected
+    with_repo do |dir|
+      commit_greeter(dir)
+      map_path = write_map(dir, {"test/greeter_test.rb[GreeterTest#test_greet]" => ["app/greeter.rb"]})
+      write_file(dir, "test/doomed_test.rb", "class DoomedTest\nend\n")
+      commit_all(dir, "add doomed")
+      File.delete(File.join(dir, "test/doomed_test.rb"))
+
+      result = predict(map_path, dir)
+
+      refute_includes result.files, "test/doomed_test.rb", "a file that no longer exists cannot be run"
+    end
+  end
+
   def test_the_map_file_itself_is_not_treated_as_a_change
     with_repo do |dir|
       commit_greeter(dir)
