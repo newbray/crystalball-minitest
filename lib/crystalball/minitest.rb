@@ -2,6 +2,7 @@
 
 require "fileutils"
 require "pathname"
+require "socket"
 
 require "crystalball/minitest/version"
 require "crystalball/minitest/requires"
@@ -58,12 +59,17 @@ module Crystalball
 
       # A directory path means "this run may be sharded": every process gets its own
       # map file, and Crystalball::MapStorage::YAMLStorage.load merges a directory.
+      #
+      # The name carries the HOSTNAME as well as the pid. Pids collide: four shards in
+      # four containers routinely produce the same pid, and a merge that flattens those
+      # files into one directory then silently loses a quarter of the map — the map
+      # still loads, still passes its metadata guard, and under-selects without a trace.
       def map_file_for(path, clean: false)
         return path unless File.directory?(path) || path.end_with?("/")
 
         FileUtils.rm_rf(path) if clean
         FileUtils.mkdir_p(path)
-        File.join(path, "map-#{Process.pid}.yml")
+        File.join(path, "map-#{Socket.gethostname}-#{Process.pid}.yml")
       end
     end
   end
