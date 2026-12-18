@@ -17,7 +17,7 @@ Gem::Specification.new do |spec|
   spec.license = "MIT"
   spec.required_ruby_version = ">= 2.7"
 
-  spec.files = Dir["lib/**/*.rb", "bin/*", "README.md"]
+  spec.files = Dir["lib/**/*.rb", "bin/*", "README.md", "LICENSE"]
   spec.require_paths = ["lib"]
   spec.bindir = "bin"
   spec.executables = ["crystalball-minitest-predict"]
