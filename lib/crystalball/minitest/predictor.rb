@@ -28,13 +28,19 @@ module Crystalball
         %r{\A\.rubocop}
       ].freeze
 
+      # Paths that are themselves tests. A changed test file always runs: one the map has
+      # never seen cannot be selected by coverage, because it did not exist when the map
+      # was built — and that is precisely the file a PR has just written, which is the one
+      # most likely to be the point of the PR.
+      DEFAULT_TEST_FILE_PATHS = [%r{(?:\A|/)[\w./-]*_test\.rb\z}].freeze
+
       Result = Struct.new(:files, :full_run, :changed_files, keyword_init: true) do
         def full_run?
           full_run
         end
       end
 
-      attr_reader :map_path, :workdir, :from, :to, :full_run_paths, :associated
+      attr_reader :map_path, :workdir, :from, :to, :full_run_paths, :test_file_paths, :associated
 
       # @param map_path [String] map file, or a directory of map files
       # @param workdir [String] repository root
@@ -43,13 +49,17 @@ module Crystalball
       # @param full_run_paths [Array<Regexp>] changes that force the whole suite
       # @param associated [Array<Array(Regexp, String)>] convention fallbacks as
       #   [from_regexp, to_format] pairs, e.g. [%r{app/(.*)/(.*)\.rb}, "test/%s/%s_test.rb"]
+      # @param test_file_paths [Array<Regexp>] changed paths that are themselves tests and
+      #   therefore always run, mapped or not
       def initialize(map_path:, workdir: ".", from: nil, to: nil,
-                     full_run_paths: DEFAULT_FULL_RUN_PATHS, associated: [])
+                     full_run_paths: DEFAULT_FULL_RUN_PATHS,
+                     test_file_paths: DEFAULT_TEST_FILE_PATHS, associated: [])
         @map_path = map_path
         @workdir = workdir
         @from = from
         @to = to
         @full_run_paths = full_run_paths
+        @test_file_paths = test_file_paths
         @associated = associated
       end
 
@@ -100,6 +110,11 @@ module Crystalball
       def test_files(map, changed_files)
         files = map.example_groups.select { |_uid, used| changed_files.any? { |file| used.include?(file) } }
                                   .keys.map { |uid| uid.split("[").first }
+
+        # Coverage cannot select a test file the map never saw — it did not exist when the
+        # map was built — so a PR that adds a test would otherwise never run it, and
+        # nothing would turn red. Changed test files always run.
+        files.concat(changed_files.select { |path| test_file_paths.any? { |pattern| pattern.match?(path) } })
 
         associated.each do |from_pattern, to_format|
           changed_files.grep(from_pattern).each do |path|
