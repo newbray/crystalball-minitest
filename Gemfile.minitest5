@@ -1,0 +1,14 @@
+# frozen_string_literal: true
+
+source "https://rubygems.org"
+
+gemspec
+
+gem "rake", "~> 13.0"
+
+# The gemspec allows minitest >= 5.0, so CI proves the lower bound rather than assuming
+# it: Minitest 5's executor and after_run differ from 6's.
+gem "minitest", "~> 5.25"
+
+# See Gemfile — the published crystalball cannot load a map on Psych 4.
+gem "crystalball", git: "https://github.com/newbray/crystalball.git", ref: "1dcd60df6068d03b51812726a9ff5b34563e121b"

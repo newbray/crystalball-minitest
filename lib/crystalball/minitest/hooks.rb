@@ -21,6 +21,7 @@ module Crystalball
       class << self
         def install!
           return false if installed?
+          return false unless defined?(::Minitest::Test)
 
           ::Minitest::Test.prepend(TestHooks)
           @installed = true

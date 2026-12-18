@@ -34,9 +34,13 @@ module Crystalball
         Executor.serialize! unless allow_parallel
 
         storage = ::Crystalball::MapStorage::YAMLStorage.new(Pathname(map_file_for(path, clean: clean)))
-        self.generator = MapGenerator.new(storage: storage, root_path: root_path, version: version)
+        generator = MapGenerator.new(storage: storage, root_path: root_path, version: version)
+        self.generator = generator
         generator.start!(allow_parallel: allow_parallel)
         Hooks.install!
+        # Capture the object rather than reading the accessor when the hook fires:
+        # stop_map_generation nils the accessor, and a nil here would blow up at shutdown.
+        # finalize! is a no-op on an already-finalised generator, so a stopped run is safe.
         ::Minitest.after_run { generator.finalize! } if defined?(::Minitest)
         generator
       end

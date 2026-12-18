@@ -67,7 +67,7 @@ class PredictorTest < Minitest::Test
     end
   end
 
-  def test_convention_fallback_finds_a_test_the_map_never_saw
+  def test_convention_fallback_is_unreachable_with_an_empty_map
     with_repo do |dir|
       commit_greeter(dir)
       map_path = write_map(dir, {})
@@ -80,8 +80,8 @@ class PredictorTest < Minitest::Test
         associated: [[%r{app/(.*)\.rb}, "./test/%s_test.rb"]]
       ).call
 
-      # The map is empty, so this is the forced-full guard, not the fallback — the
-      # fallback is only reachable with a populated map.
+      # The forced-full-run guard fires first: with no mapped tests at all, a convention
+      # fallback would be the only signal, and "run nothing" is the wrong answer.
       assert result.full_run?
     end
   end

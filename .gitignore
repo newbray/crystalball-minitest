@@ -3,3 +3,24 @@
 *.gem
 .bundle/
 Gemfile.lock
+Gemfile.minitest5.lock
+
+# This repo is public. Catch the NEXT credential file, not just today's filenames.
+.env
+.env.*
+*.env
+**/.env
+**/.env.*
+
+*.key
+*.pem
+*.p12
+*.pfx
+
+**/secrets.yml
+**/secrets.yaml
+**/*credential*.json
+**/*credential*.md
+**/*creds*.json
+**/*token*.txt
+**/*password*.txt

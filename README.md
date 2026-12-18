@@ -26,9 +26,14 @@ This gem requires only the framework-agnostic files and drives them from Minites
 
 ```ruby
 # Gemfile
-gem "crystalball", git: "https://github.com/newbray/crystalball.git", ref: "<pinned sha>"
-gem "crystalball-minitest", path: "path/to/crystalball-minitest"
+gem "crystalball", git: "https://github.com/newbray/crystalball.git", ref: "<pinned sha>", require: false
+gem "crystalball-minitest", git: "https://github.com/newbray/crystalball-minitest.git", ref: "<pinned sha>", require: false
 ```
+
+**`require: false` is load-bearing.** Bundler requires a gem's entry point by default, and
+`require "crystalball"` loads `crystalball/rspec/runner`, which requires `rspec/core` — in a
+suite without RSpec that aborts `bin/rails` at boot with
+`cannot load such file -- rspec/core`. This gem requires only the specific files it needs.
 
 **Pin the ref.** Crystalball 0.7.0 as published calls `YAML.safe_load(yaml, [Symbol])`,
 which Psych 4 made keyword-only — on Ruby 3.1+ the published gem raises while loading a
@@ -71,12 +76,18 @@ the map is silently wrong. `start_map_generation` serialises Minitest's executor
 
 ```sh
 crystalball-minitest-predict --map tmp/crystalball --from origin/master --to HEAD
-# test/models/shop_test.rb
-# test/jobs/audika_scrape_job_test.rb
+# test/models/order_test.rb
+# test/jobs/import_job_test.rb
 ```
 
 Or `FULL` on its own line, meaning "run the whole suite". `--format json` gives
 `{"full_run":…, "files":[…], "changed_files":[…]}`.
+
+**An empty result is not `FULL`.** If no mapped test touches the change, the predictor
+prints nothing and exits 0. Decide what that means for your pipeline — feeding an empty
+list to a test runner usually runs that runner's default, which is the whole suite, and
+that is the safe reading. Treat "no files" as "run everything" unless you have a reason
+not to.
 
 ### The forced-full-run guard
 
@@ -109,5 +120,10 @@ the git CLI. Maps written by this gem are ordinary Crystalball maps and still lo
 ## Development
 
 ```sh
-rake test
+bundle install
+bundle exec rake test
 ```
+
+The `Gemfile` pins crystalball to the fork, because the published 0.7.0 cannot load a map
+on Psych 4. `Gemfile.minitest5` does the same against Minitest 5; CI runs both, plus Ruby
+3.1–3.4, so the gemspec's floors are proven rather than asserted.
