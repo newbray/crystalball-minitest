@@ -58,6 +58,15 @@ class EntryPointTest < Minitest::Test
     refute generator.started?
   end
 
+  def test_a_blank_path_raises_a_clear_error
+    # CI often sets the variable to "" rather than unsetting it, and "" is truthy.
+    error = assert_raises(ArgumentError) do
+      Crystalball::Minitest.start_map_generation(path: "", root_path: @dir)
+    end
+
+    assert_match(/path is required/, error.message)
+  end
+
   def test_maps_from_separate_processes_merge_into_one
     commit = "0" * 40
     write_process_map(File.join(@map_dir, "map-1.yml"), commit, "test/a_test.rb[A#test_x]" => ["app/a.rb"])

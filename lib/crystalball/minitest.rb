@@ -31,6 +31,12 @@ module Crystalball
       # @param clean [Boolean] remove a map directory first. Only the process that owns
       #   the whole run should set it.
       def start_map_generation(path:, root_path: Dir.pwd, version: 1, allow_parallel: false, clean: false)
+        # CI commonly sets the variable to an EMPTY string rather than unsetting it
+        # (`CRYSTALBALL_MAP: ${{ … && 'tmp/crystalball/' || '' }}`), and in Ruby an empty
+        # string is truthy. Without this guard the caller gets
+        # "Errno::ENOENT @ rb_sysopen - " with no path in it.
+        raise ArgumentError, "path is required: a map file, or a directory ending in /" if path.to_s.empty?
+
         Executor.serialize! unless allow_parallel
 
         storage = ::Crystalball::MapStorage::YAMLStorage.new(Pathname(map_file_for(path, clean: clean)))

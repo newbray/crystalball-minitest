@@ -49,10 +49,13 @@ require "crystalball/minitest/boot"   # starts Coverage early; no-op without CRY
 require "minitest/autorun"
 require "crystalball/minitest"
 
-if ENV["CRYSTALBALL_MAP"]
+if ENV["CRYSTALBALL_MAP"].to_s != ""
   Crystalball::Minitest.start_map_generation(path: ENV["CRYSTALBALL_MAP"])
 end
 ```
+
+`to_s != ""` rather than a bare `if ENV[...]`: CI usually sets the variable to an empty
+string rather than unsetting it, and in Ruby `""` is truthy.
 
 `boot` matters: Coverage only sees files loaded after it starts, so a map generated
 after Rails has booted attributes every eagerly-loaded file to nothing.
