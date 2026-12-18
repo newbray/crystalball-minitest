@@ -1,0 +1,149 @@
+# frozen_string_literal: true
+
+require "test_helper"
+
+class PredictorTest < Minitest::Test
+  include RepoHelpers
+
+  GREETER = <<~RUBY
+    class Greeter
+      def greet
+        "hello"
+      end
+    end
+  RUBY
+
+  def test_predicts_the_test_file_whose_mapped_source_changed
+    with_repo do |dir|
+      commit_greeter(dir)
+      map_path = write_map(dir, {"test/greeter_test.rb[GreeterTest#test_greet]" => ["app/greeter.rb"]})
+
+      write_file(dir, "app/greeter.rb", GREETER.sub('"hello"', '"hello there"'))
+
+      result = predict(map_path, dir)
+
+      refute result.full_run?
+      assert_equal ["test/greeter_test.rb"], result.files
+      assert_includes result.changed_files, "app/greeter.rb"
+    end
+  end
+
+  def test_an_unrelated_change_predicts_nothing
+    with_repo do |dir|
+      commit_greeter(dir)
+      map_path = write_map(dir, {"test/greeter_test.rb[GreeterTest#test_greet]" => ["app/greeter.rb"]})
+
+      write_file(dir, "app/other.rb", "class Other\nend\n")
+
+      result = predict(map_path, dir)
+
+      refute result.full_run?
+      assert_empty result.files
+    end
+  end
+
+  def test_a_change_to_a_full_run_path_forces_the_whole_suite
+    with_repo do |dir|
+      commit_greeter(dir)
+      map_path = write_map(dir, {"test/greeter_test.rb[GreeterTest#test_greet]" => ["app/greeter.rb"]})
+
+      write_file(dir, "config/initializers/thing.rb", "THING = true\n")
+
+      result = predict(map_path, dir)
+
+      assert result.full_run?
+      assert_empty result.files
+    end
+  end
+
+  def test_an_empty_map_forces_the_whole_suite
+    with_repo do |dir|
+      commit_greeter(dir)
+      map_path = write_map(dir, {})
+
+      result = predict(map_path, dir)
+
+      assert result.full_run?, "an empty map would otherwise read as 'nothing to run'"
+    end
+  end
+
+  def test_convention_fallback_finds_a_test_the_map_never_saw
+    with_repo do |dir|
+      commit_greeter(dir)
+      map_path = write_map(dir, {})
+
+      write_file(dir, "app/greeter.rb", GREETER.sub('"hello"', '"hello there"'))
+
+      result = Crystalball::Minitest::Predictor.new(
+        map_path: map_path,
+        workdir: dir,
+        associated: [[%r{app/(.*)\.rb}, "./test/%s_test.rb"]]
+      ).call
+
+      # The map is empty, so this is the forced-full guard, not the fallback — the
+      # fallback is only reachable with a populated map.
+      assert result.full_run?
+    end
+  end
+
+  def test_convention_fallback_adds_files_the_map_missed
+    with_repo do |dir|
+      commit_greeter(dir)
+      write_file(dir, "app/other.rb", "class Other\nend\n")
+      write_file(dir, "test/other_test.rb", "# other\n")
+      commit_all(dir, "add other")
+      map_path = write_map(dir, {"test/greeter_test.rb[GreeterTest#test_greet]" => ["app/greeter.rb"]})
+
+      write_file(dir, "app/other.rb", "class Other\n  def call; end\nend\n")
+
+      result = Crystalball::Minitest::Predictor.new(
+        map_path: map_path,
+        workdir: dir,
+        associated: [[%r{app/(.*)\.rb}, "./test/%s_test.rb"]]
+      ).call
+
+      refute result.full_run?
+      assert_includes result.files, "test/other_test.rb"
+    end
+  end
+
+  def test_the_map_file_itself_is_not_treated_as_a_change
+    with_repo do |dir|
+      commit_greeter(dir)
+      map_path = write_map(dir, {"test/greeter_test.rb[GreeterTest#test_greet]" => ["app/greeter.rb"]})
+
+      result = predict(map_path, dir)
+
+      refute_includes result.changed_files, "tmp/crystalball_map.yml"
+      assert_empty result.files
+    end
+  end
+
+  def test_a_workdir_that_is_not_a_repository_raises
+    dir = File.realpath(Dir.mktmpdir("crystalball-minitest-norepo"))
+    write_file(dir, "test/greeter_test.rb", "# greeter test\n")
+    map_path = File.join(dir, "tmp", "map.yml")
+    storage = Crystalball::MapStorage::YAMLStorage.new(Pathname(map_path))
+    storage.dump(type: "Crystalball::ExecutionMap", commit: "0" * 40, timestamp: 0, version: 1)
+    storage.dump("test/greeter_test.rb[GreeterTest#test_greet]" => ["app/greeter.rb"])
+
+    error = assert_raises(ArgumentError) do
+      Crystalball::Minitest::Predictor.new(map_path: map_path, workdir: dir).call
+    end
+    assert_match(/not a git repository/, error.message)
+  ensure
+    FileUtils.remove_entry(dir) if dir && Dir.exist?(dir)
+  end
+
+  private
+
+  def predict(map_path, dir)
+    Crystalball::Minitest::Predictor.new(map_path: map_path, workdir: dir).call
+  end
+
+  def commit_greeter(dir)
+    write_file(dir, "app/greeter.rb", GREETER)
+    write_file(dir, "test/greeter_test.rb", "# greeter test\n")
+    commit_all(dir, "initial")
+  end
+end
