@@ -55,17 +55,28 @@ module Crystalball
       # while it ran. Returns the block's value so it can wrap #run transparently.
       #
       # `uid` and `file_path` are derived from the test when not given.
+      #
+      # ONE `Coverage.result(clear: true)` AFTER THE TEST, not a peek pair.
+      #
+      # MEASURED 2026-12-21 on a ~15,000-test Rails suite (3,104 loaded files):
+      # `Coverage.peek_result` copies the whole table — ~17ms a call — and the old
+      # before/after pair paid ~34ms PER TEST, about 500s of the run. That is the gap
+      # between a run that builds the map and the identical suite on a run that does
+      # not, and it is enough to push shards onto a 10-minute cap.
+      # `Coverage.result(stop: false, clear: true)` returns the table AND resets the
+      # counters in one call (~6ms): the call before the test discards any residue so
+      # the test starts from zero, the call after it IS the test's delta.
       def record(test = nil, uid: nil, file_path: nil)
         raise NotStartedError, "call #start! before recording" unless started?
 
         uid ||= uid_for(test)
         file_path ||= file_path_for(test)
 
-        before = Coverage.peek_result
+        Coverage.result(stop: false, clear: true)
         result = yield
-        after = Coverage.peek_result
+        after = Coverage.result(stop: false, clear: true)
 
-        used_files = @detector.detect(before, after)
+        used_files = @detector.filter(touched_files(after))
         (@map[uid] ||= []).concat(used_files).uniq!
         result
       end
@@ -86,6 +97,19 @@ module Crystalball
       end
 
       private
+
+      # A file counts as used when any of its lines has a POSITIVE execution count.
+      # `Coverage.result(clear: true)` keeps an untouched file in the table with every
+      # count reset to zero (non-executable lines stay nil), so presence is not usage.
+      # Branch/method coverage shapes are hashes; only integer counts are counted.
+      def touched_files(coverage)
+        coverage.select { |_path, lines| executed?(lines) }.keys
+      end
+
+      def executed?(lines)
+        counts = lines.is_a?(Hash) ? lines.values : lines
+        counts.any? { |count| count.is_a?(Integer) && count.positive? }
+      end
 
       def uid_for(test)
         "#{file_path_for(test)}[#{test.class}##{test.name}]"
