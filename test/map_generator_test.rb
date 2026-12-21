@@ -52,6 +52,22 @@ class MapGeneratorTest < Minitest::Test
     assert_equal :from_the_test, @generator.record(uid: uid, file_path: "test/greeter_test.rb") { :from_the_test }
   end
 
+  # The delta is per test: coverage spent in an earlier test must not be attributed to a
+  # later one, and a file executed again IS recorded again. This is the semantics the
+  # single post-test Coverage.result(clear: true) call has to preserve.
+  def test_each_test_gets_its_own_delta_and_a_repeat_execution_is_still_recorded
+    @generator.start!
+    @generator.record(uid: uid, file_path: "test/greeter_test.rb") { load_greeter }
+
+    idempotent = "#{uid}:2"
+    @generator.record(uid: idempotent, file_path: "test/greeter_test.rb") { :untouched }
+    assert_empty @generator.map[idempotent], "a test that touches nothing inherits no coverage"
+
+    again = "#{uid}:3"
+    @generator.record(uid: again, file_path: "test/greeter_test.rb") { load_greeter }
+    assert_includes @generator.map[again], "lib/greeter.rb"
+  end
+
   def test_finalize_writes_a_map_crystalball_can_load
     @generator.start!
     @generator.record(uid: uid, file_path: "test/greeter_test.rb") { load_greeter }
