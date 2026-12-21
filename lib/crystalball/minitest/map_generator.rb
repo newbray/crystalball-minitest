@@ -31,6 +31,7 @@ module Crystalball
         @version = version
         @detector = ::Crystalball::MapGenerator::CoverageStrategy::ExecutionDetector.new(@root_path)
         @map = {}
+        @baseline = {}
         @started = false
       end
 
@@ -47,6 +48,7 @@ module Crystalball
         storage.clear!
         storage.dump(metadata)
         @map = {}
+        @baseline = {}
         @started = true
         self
       end
@@ -56,27 +58,33 @@ module Crystalball
       #
       # `uid` and `file_path` are derived from the test when not given.
       #
-      # ONE `Coverage.result(clear: true)` AFTER THE TEST, not a peek pair.
+      # The delta is taken against a ZERO baseline, never by scanning the counts.
       #
-      # MEASURED 2026-12-21 on a ~15,000-test Rails suite (3,104 loaded files):
-      # `Coverage.peek_result` copies the whole table — ~17ms a call — and the old
-      # before/after pair paid ~34ms PER TEST, about 500s of the run. That is the gap
-      # between a run that builds the map and the identical suite on a run that does
-      # not, and it is enough to push shards onto a 10-minute cap.
-      # `Coverage.result(stop: false, clear: true)` returns the table AND resets the
-      # counters in one call (~6ms): the call before the test discards any residue so
-      # the test starts from zero, the call after it IS the test's delta.
+      # MEASURED on a ~15,000-test suite (3,104 loaded files, 473,705 coverage entries):
+      #   * `Coverage.peek_result` copies the whole table: ~17ms a call, so a
+      #     before/after pair costs ~34ms per test.
+      #   * `Coverage.result(stop: false, clear: true)` returns the table AND resets
+      #     the counters: ~7ms a call.
+      #   * Scanning the returned counts in Ruby for a positive entry costs ~25ms a
+      #     test — MORE than the peek pair it replaced. Comparing the table against a
+      #     zeroed baseline of the same shape costs ~2ms, because Array#== is C.
+      # So the cost per test is the two `result(clear: true)` calls plus ~3ms, not a
+      # full-table Ruby scan.
       def record(test = nil, uid: nil, file_path: nil)
         raise NotStartedError, "call #start! before recording" unless started?
 
         uid ||= uid_for(test)
         file_path ||= file_path_for(test)
 
-        Coverage.result(stop: false, clear: true)
+        # The call before the test discards coverage spent between tests; its table is
+        # kept only for the SHAPES it contains, zeroed, so a file loaded outside a test
+        # is not attributed to this one.
+        before = Coverage.result(stop: false, clear: true)
+        remember_shape(before)
         result = yield
         after = Coverage.result(stop: false, clear: true)
 
-        used_files = @detector.filter(touched_files(after))
+        used_files = @detector.detect(@baseline, after)
         (@map[uid] ||= []).concat(used_files).uniq!
         result
       end
@@ -98,17 +106,30 @@ module Crystalball
 
       private
 
-      # A file counts as used when any of its lines has a POSITIVE execution count.
-      # `Coverage.result(clear: true)` keeps an untouched file in the table with every
-      # count reset to zero (non-executable lines stay nil), so presence is not usage.
-      # Branch/method coverage shapes are hashes; only integer counts are counted.
-      def touched_files(coverage)
-        coverage.select { |_path, lines| executed?(lines) }.keys
+      # A file counts as used when its coverage differs from the cleared table, i.e.
+      # when any line has a POSITIVE execution count. `Coverage.result(clear: true)`
+      # keeps an untouched file in the table with every count reset to zero
+      # (non-executable lines stay nil), so presence is not usage.
+      #
+      # The zeroed baseline gives that comparison to Array#== instead of a Ruby loop
+      # over every line of every file. Shapes are taken from the table captured BEFORE
+      # each test, so a file first loaded during a test is reported for that test (it
+      # has no baseline entry yet) and compared against its own zeroed shape from then
+      # on. A file whose shape changes later (reloaded) compares unequal and is
+      # over-reported, which is the safe direction.
+      def remember_shape(coverage)
+        coverage.each do |path, counts|
+          @baseline[path] ||= zero_counts(counts)
+        end
       end
 
-      def executed?(lines)
-        counts = lines.is_a?(Hash) ? lines.values : lines
-        counts.any? { |count| count.is_a?(Integer) && count.positive? }
+      def zero_counts(counts)
+        case counts
+        when Integer then 0
+        when Array then counts.map { |count| zero_counts(count) }
+        when Hash then counts.transform_values { |value| zero_counts(value) }
+        else counts
+        end
       end
 
       def uid_for(test)

@@ -46,6 +46,25 @@ class MapGeneratorTest < Minitest::Test
     assert_empty @generator.map[uid]
   end
 
+  # The baseline is built from the table captured BEFORE each test, so a file that is
+  # first loaded outside a test is not attributed to the next one, and a file first
+  # loaded INSIDE a test is attributed to that test.
+  def test_a_file_first_loaded_inside_a_test_belongs_to_that_test
+    write_file(@dir, "lib/farewell.rb", "class Farewell; def bye; 'bye'; end; end\n")
+    @generator.start!
+    load File.join(@dir, "lib", "farewell.rb")
+
+    outside = "#{uid}:outside"
+    @generator.record(uid: outside, file_path: "test/greeter_test.rb") { :untouched }
+    assert_empty @generator.map[outside], "a file loaded before the test is not its coverage"
+
+    inside = "#{uid}:inside"
+    @generator.record(uid: inside, file_path: "test/greeter_test.rb") do
+      load File.join(@dir, "lib", "farewell.rb")
+    end
+    assert_includes @generator.map[inside], "lib/farewell.rb"
+  end
+
   def test_the_block_value_is_returned_so_run_stays_transparent
     @generator.start!
 
